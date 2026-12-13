@@ -1,0 +1,12 @@
+id = "commandr"
+name = "Commandr"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Review agent activity and focus a pane in this Herdr session."
+platforms = ["linux", "macos"]
+
+[[panes]]
+id = "desk"
+title = "Commandr"
+placement = "tab"
+command = ["node", "commandr.mjs", "--herdr"]

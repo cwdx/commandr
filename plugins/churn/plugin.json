@@ -1,0 +1,6 @@
+{
+  "name": "churn",
+  "key": "x",
+  "command": ["./churn"],
+  "input": "patch"
+}

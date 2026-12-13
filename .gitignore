@@ -1,0 +1,4 @@
+node_modules/
+commandr-native
+plugins/churn/churn
+plugins/churn/test-churn

@@ -1,0 +1,50 @@
+{
+  "name": "commandr",
+  "version": "0.1.0",
+  "description": "Review and resume agent sessions across Herdr workspaces from a terminal or phone.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cwdx/commandr.git"
+  },
+  "bin": {
+    "commandr": "commandr.mjs"
+  },
+  "files": [
+    "commandr.mjs",
+    "Commandr.html",
+    "herdr-plugin.toml",
+    "PLUGINS.md",
+    "LEGACY.md",
+    "DESIGN.md",
+    "THIRD_PARTY_NOTICES.md",
+    "plugins/*/plugin.json",
+    "plugins/churn/main.rs"
+  ],
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "demo": "node src/main.ts --demo",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit",
+    "bundle": "node scripts/bundle.mjs",
+    "preview": "node preview/build.mjs",
+    "native": "tui build src/main.ts -o commandr-native",
+    "smoke": "python3 scripts/tty-smoke.py",
+    "smoke:hc": "node scripts/live-smoke.ts",
+    "rust": "rustc --edition=2021 -O -C strip=symbols plugins/churn/main.rs -o plugins/churn/churn",
+    "test:rust": "rustc --edition=2021 --test plugins/churn/main.rs -o plugins/churn/test-churn && plugins/churn/test-churn"
+  },
+  "dependencies": {
+    "tui": "0.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "24",
+    "esbuild": "0.28.2",
+    "scriptc": "0.5.2",
+    "typescript": "6.0.3"
+  }
+}

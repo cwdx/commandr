@@ -1,0 +1,13 @@
+{
+  "name": "orchid",
+  "theme": {
+    "bg": "#111020",
+    "panel": "#1a1830",
+    "active": "#35295a",
+    "line": "#2a2245",
+    "accent": "#cfadff",
+    "sky": "#5e418c", "sunset": "#ef80c4", "water": "#514280", "sun": "#ffedca",
+    "info": "#91c9f1",
+    "muted": "#aca2c2"
+  }
+}
