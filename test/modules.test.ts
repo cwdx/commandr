@@ -19,11 +19,12 @@ test('phone taps select and preview without typing, with an explicit path back',
     assert.ok(point,s)
     a.click(point.x,point.y)
   }
+  tap('Sessions')
   tap('Restore CI cache')
   tap('Peek')
   assert.match(a.screen().join('\n'), /cache.spec.ts/)
   tap('Back')
-  tap('Queue')
+  tap('3 to review')
   assert.equal(d.unseen,true)
   const before = a.cell(0,0).bg
   a.press('t')

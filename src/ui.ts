@@ -31,6 +31,7 @@ export function interfaceFor(d: Desk, fx: Effects): AppOptions {
       d.scroll=Math.max(0,Math.floor((m.y-map.y)*map.count/Math.max(1,map.h-1)-map.h/2))
       return true
     }
+    const picker = d.pane === 'sessions'
     const items = visible(d)
     const i = items.findIndex(r => r.id === d.selected)
     const r = items[i]
@@ -46,7 +47,11 @@ export function interfaceFor(d: Desk, fx: Effects): AppOptions {
       else if (d.query) d.query = ''
       else if (d.scope) d.scope = ''
       else d.unseen = false
-    } else if (key === 'q') fx.quit?.()
+    } else if (key === 'left' && (d.phone || frame.rect.columns<88) && d.pane==='brief') {
+      d.pane = 'sessions'
+      d.scroll = 0
+    } else if (picker && (key==='enter' || key==='right')) pick(d,d.selected)
+    else if (key === 'q') fx.quit?.()
     else if (key === '.') {
       d.plain = d.reducedMotion && !d.plain
       d.reducedMotion = d.plain || !d.reducedMotion
@@ -104,6 +109,7 @@ export function interfaceFor(d: Desk, fx: Effects): AppOptions {
       d.unseen = !d.unseen
       const next = visible(d)
       pick(d, next.find(item => item.id === d.selected)?.id || next[0]?.id || '')
+      if (picker) d.pane = 'sessions'
     } else if (key === 'f') {
       d.scope = d.scope ? '' : r?.t.labels?.task || ''
       if (!d.scope && !r?.t.labels?.task) d.notice = 'No task label on this session.'
@@ -111,8 +117,11 @@ export function interfaceFor(d: Desk, fx: Effects): AppOptions {
     } else if (['j','k','down','up','pageup','pagedown','home','end'].includes(key) || k.mouse?.action.startsWith('scroll')) {
       const delta = key === 'home' ? -1e6 : key === 'end' ? 1e6 : key === 'pageup' ? -8 : key === 'pagedown' ? 8 :
         (key === 'k' || key === 'up' || k.mouse?.action === 'scroll-up') ? -1 : 1
-      if (d.pane !== 'brief' || key.startsWith('page')) d.scroll = Math.max(0, d.scroll + delta)
-      else if (items.length) pick(d, items[Math.min(items.length-1, Math.max(0,i+delta))].id)
+      if (!picker && (d.pane !== 'brief' || key.startsWith('page'))) d.scroll = Math.max(0, d.scroll + delta)
+      else if (items.length) {
+        pick(d, items[Math.min(items.length-1, Math.max(0,i+delta))].id)
+        if (picker) d.pane = 'sessions'
+      }
     } else if (d.pane === 'help') return true
     else if (key === 'd' && r) {
       d.pane = d.pane === 'patch' ? 'brief' : 'patch'
@@ -139,6 +148,7 @@ export function interfaceFor(d: Desk, fx: Effects): AppOptions {
     return true
   }
   return { mouse: { motion: false }, keys, view(frame) {
+    if (d.pane==='sessions' && !d.phone && frame.rect.columns>=88) d.pane='brief'
     const all = entries(d)
     const list = visible(d, all)
     if (!list.some(r => r.id === d.selected)) {

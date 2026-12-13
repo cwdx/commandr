@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as folder:
         time.sleep(0.08)
         os.write(fd,key)
     try:
-        expect('CORE')
+        expect('core')
         time.sleep(.35)
         press(b'd')
         expect('tracked edit')
@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as folder:
             expect('Preview text here')
             press(key)
             expect('Fixture received TTY')
-            expect('CORE')
+            expect('core')
         time.sleep(.3)
         press(b' ')
         expect('Marked seen')

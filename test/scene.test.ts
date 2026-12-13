@@ -9,8 +9,8 @@ function setup(still=false) {
   const d = desk('demo')
   d.reducedMotion=still
   const app = createTestApp({...demo(undefined,d), columns:129, rows:35, colors:'truecolor'})
-  const sky = () => JSON.stringify(Array.from({length:8},(_,y)=>
-    Array.from({length:85},(_,x)=>app.cell(x+44,y))))
+  const sky = () => JSON.stringify(Array.from({length:5},(_,y)=>
+    Array.from({length:54},(_,x)=>app.cell(x+75,y))))
   const idle = () => {
     for (let i=0; i<100 && app.frame.animating; i++) app.advance(16)
     assert.equal(app.frame.animating,false)
@@ -23,10 +23,9 @@ function setup(still=false) {
 
 test('real canvas, transition and spring react to evidence and host changes, then stop',()=>{
   const {app,d,sky,idle}=setup()
-  assert.match(app.screen()[0],/[▀█]/)
-  const initial=sky()
-  app.advance(480)
-  assert.notEqual(sky(),initial)
+  assert.match(app.screen().slice(0,5).join(''),/[⠀-⣿]/)
+  assert.equal(app.frame.animating,false)
+  for (let y=0;y<5;y++) for(let x=0;x<129;x++) assert.equal(app.cell(x,y).bg,d.theme.bg)
   idle()
   const rest=sky()
   app.press('j')
@@ -35,8 +34,8 @@ test('real canvas, transition and spring react to evidence and host changes, the
   app.advance(60)
   assert.notEqual(sky(),rest)
   idle()
-  const at=app.find('! Restore CI cache')!
-  assert.equal(app.cell(0,at.y).bg,d.theme.accent)
+  const at=app.find('Restore CI cache')!
+  assert.equal(app.cell(at.x,at.y).bg,d.theme.active)
   app.press('k')
   idle()
   assert.equal(sky(),rest)
@@ -49,8 +48,8 @@ test('real canvas, transition and spring react to evidence and host changes, the
   assert.notEqual(sky(),rest)
   const edit=app.find('assert(await verify(jwt))')!
   assert.notEqual(app.cell(edit.x,edit.y).bg,d.theme.bg)
-  assert.notEqual(app.cell(1,app.find('Test token reuse')!.y).bg,d.theme.panel)
-  assert.equal(app.cell(1,app.find('Restore CI cache')!.y).bg,d.theme.panel)
+  assert.notEqual(app.cell(7,app.find('Test token reuse')!.y).bg,d.theme.bg)
+  assert.equal(app.cell(7,app.find('Restore CI cache')!.y).bg,d.theme.bg)
   idle()
   assert.equal(sky(),rest)
 })
@@ -64,7 +63,7 @@ test('reduced motion and compact mode never request another frame or delay input
   assert.equal(d.plain,true)
   assert.equal(d.pane,'patch')
   assert.ok(app.find('Working tree'))
-  assert.doesNotMatch(app.screen().join(''),/[▀█]/)
+  assert.doesNotMatch(app.screen().join(''),/[▀█⠀-⣿]/)
   app.press('.')
   assert.equal(d.reducedMotion,false)
   app.press('escape')
@@ -85,7 +84,7 @@ test('long diff minimap jumps to the requested region and disappears in narrow t
   app.click(120,31)
   assert.ok(d.scroll>140)
   assert.ok(app.find('+line 189'))
-  app.click(120,9)
+  app.click(120,6)
   assert.equal(d.scroll,0)
   app.resize(42,30)
   assert.doesNotMatch(app.screen().slice(4).join('\n'),/▀/)

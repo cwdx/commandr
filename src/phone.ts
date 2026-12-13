@@ -1,16 +1,16 @@
 import type { Desk, Entry } from './model.ts'
 
 // No mobile server. The same frame handles keyboard and single taps in a remote PTY.
-export function actions(d: Desk) {
+export function actions(d: Desk, seen=false) {
   if (d.typing) return [['Clear','escape'],['Find','enter']]
+  if (d.pane === 'sessions') return [['Back','escape'],['Up','up'],['Down','down'],[d.unseen?'All':'Review','tab']]
   if (d.pane === 'screen' && d.mode !== 'demo') return d.mode === 'core'
     ? [['Back','escape'],['Reload','p'],['Watch','o'],['Attach','enter']]
     : [['Back','escape'],['Reload','p'],['Focus','enter']]
   if (d.pane === 'extension' && d.panelTitle === 'Phone handoff' && d.mode === 'herdr')
     return [['Back','escape'],['Up','pageup'],['Down','pagedown'],['Copy','y']]
   if (d.pane !== 'brief') return [['Back','escape'],['Up','pageup'],['Down','pagedown'],['Theme','t']]
-  const last = ['More',';']
-  return [[d.unseen?'All':'Queue','tab'],['Seen',' '],['Diff','d'],['Peek','p'],last]
+  return [['↑','up'],['↓','down'],[seen?'Reopen':'Seen',' '],['Diff','d'],['Peek','p'],['More',';']]
 }
 
 export function route(row: Entry, mode: string, session: string) {

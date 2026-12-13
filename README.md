@@ -2,9 +2,9 @@
 
 See which coding agents need you, what changed since you last looked, and where your next keystroke will go. Commandr runs in your terminal on top of [Herdr](https://herdr.dev/), with a compact layout for a phone connected over SSH or Mosh.
 
-![Commandr switching hosts, reviewing a changed checkout and opening the diff](docs/commandr.gif)
+![Commandr showing the question, shared worktree and related session](docs/desktop.png)
 
-[Desktop](docs/desktop.png) · [Phone](docs/phone.png) · [HD recording](docs/commandr.mp4) · [Download the interactive demo](https://github.com/cwdx/commandr/raw/refs/heads/main/Commandr.html)
+[Phone](docs/phone.png) · [Motion](docs/commandr.gif) · [HD recording](docs/commandr.mp4) · [Download the interactive demo](https://github.com/cwdx/commandr/raw/refs/heads/main/Commandr.html)
 
 ## Try it
 
@@ -27,18 +27,20 @@ Press **?** for help or **q** to quit. To try it in a browser, open `Commandr.ht
 
 ## Motion and small screens
 
-The header is a landscape drawn by the terminal. Switch hosts to move the view. The light sweeps on arrival and when the source changes. A quieter highlight shows which sessions received new evidence. The selection marker follows the current row, but the selected target changes immediately. Local acknowledgments do not count as new evidence.
+The session list stays on the left. The selected agent’s message gets the brightest text on the right. Tap the file count or press **d** for paths and patches. Search with **/** to highlight matches in the list.
 
-Press **.** to cycle through motion, still and compact. You can also use **Modules** or tap the landscape while it is shown. The preview starts in still mode if your browser asks for reduced motion. The CLI starts compact when NO_COLOR is set.
+The small wave shifts as you switch hosts. A ripple passes through it when a new report arrives, and the affected rows briefly brighten. Marking an item seen won't trigger the ripple. Selection takes effect on the keystroke, even while the highlight is moving.
+
+Press **.** to cycle through motion, still and compact. You can also use **Modules** or tap the wave. The preview starts in still mode if your browser asks for reduced motion. The CLI starts compact when NO_COLOR is set.
 
 ```sh
 node commandr.mjs --demo --still
 node commandr.mjs --demo --plain
 ```
 
-Still mode skips intermediate frames. Compact mode also removes the scene and the diff overview. Use compact mode on a slow connection, on a screen reader or in terminals that leave gaps between block characters. The header automatically shrinks on short screens. The TUI requests frames only while something is moving. Live providers continue their normal polling and event subscriptions.
+Still mode skips intermediate frames. Compact mode also removes the scene and the diff overview. Use compact mode on a slow connection, on a screen reader or in terminals without Braille glyphs. The header automatically shrinks on short screens. The TUI requests frames only while something is moving. Live providers continue their normal polling and event subscriptions.
 
-Open **d** to inspect changes. For long patches on wide terminals, click the miniature diff at the right to jump to that part of the preview. Small terminals retain the full text width and a tappable scroll arrow. The tally counts changed lines inside ordinary Git hunks across the staged and unstaged sections. It excludes combined conflicts, binary payloads and untracked file contents. A patch over the 64,000-character preview limit shows “partial diff” instead of an incomplete count.
+For long patches on wide terminals, click the miniature diff at the right to jump to that part of the preview. Small terminals retain the full text width and a tappable scroll arrow. The tally counts changed lines inside ordinary Git hunks across the staged and unstaged sections. It excludes combined conflicts, binary payloads and untracked file contents. A patch over the 64,000-character preview limit shows “partial diff” instead of an incomplete count.
 
 ## Connect
 
@@ -55,7 +57,10 @@ For the classic TUI, [LEGACY.md](LEGACY.md) explains the plugin pane, config, an
 
 ### Phone
 
-In Moshi on your usual route to the host, open a shell and start the phone command. Commandr switches automatically for terminals narrower than 88 columns or with `MOSHI_CLIENT=1`. The latter requires Moshi's optional Export ENV switch. The bottom row and session list take taps if your terminal forwards mouse presses. Keyboard controls work independently. Open **More** for the theme, task filter, phone handoff and installed panels. Use the arrow keys to reach sessions below the visible rows. In a short terminal, tap the arrow on the right edge of the detail view to page through it.
+In Moshi on your usual route to the host, open a shell and start the phone command. Commandr switches automatically for terminals narrower than 88 columns or with `MOSHI_CLIENT=1`. The latter requires Moshi's optional Export ENV switch.
+On a phone, the current report opens first. Tap **Sessions** or press **Left** to open the list. Tap a session or press **Enter** to return to its report. Tap the review count to filter the list. The bottom arrows move directly between reports. Use **More** for the theme, task filter, phone handoff and installed panels. The small arrow along the right edge pages through long reports.
+
+Taps require a terminal that forwards mouse presses. Keyboard controls work independently.
 
 For a Core session use **Peek**, then **Watch** or **Attach**. Detach with Ctrl+backslash. In a classic Herdr tab use **Peek**, then **Focus**. Press **m** for the active-card URL and **y** to request a clipboard copy when supported. For a named Moshi card, add `--moshi-session NAME` to Herdr mode. It describes the card and cannot change the connected server. No links are sent, and Core has no such URL.
 
@@ -64,6 +69,7 @@ For a Core session use **Peek**, then **Watch** or **Attach**. Detach with Ctrl+
 | Key | Effect |
 | --- | --- |
 | j / k, arrows, Home / End | Select a session or scroll an open view |
+| Left, Enter on a phone | Show the session list, choose a session |
 | /, Enter, Esc | Search all words, apply, clear |
 | Tab | Toggle unseen issues, changes and completions |
 | f | Follow the selected task label across hosts |

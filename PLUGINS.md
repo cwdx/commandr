@@ -23,11 +23,11 @@ There is one controller and one terminal event loop. Plugins do not nest TUIs. T
 }
 ```
 
-Other keys inherit Tide. See `src/themes.ts` for bg, panel, line, active, accent, text, secondary, muted, warning, error and info. Use six-digit hex values. The line color sets the action bar background. Override sky, sunset, water and sun for the landscape. All four inherit Tide if omitted. Load with `--plugin /path/to/plugin.json --theme lagoon`. The theme joins the **t** cycle. The included Orchid theme is a working example.
+Other keys inherit Tide. See `src/themes.ts` for bg, panel, line, active, accent, text, secondary, muted, warning, error and info. Use six-digit hex values. The diff overview uses panel and line for its background and visible range. Override sky, sunset and water to tint the three wave strands, and sun to color the highlight. All four inherit Tide if omitted. Load with `--plugin /path/to/plugin.json --theme lagoon`. The theme joins the **t** cycle. The included Orchid theme is a working example.
 
 ## Terminal graphics
 
-The built-in scene uses `createCanvas('blocks')` and `drawCanvas`. Two springs move the selection rail and the landscape. A transition drives a single light sweep and highlights changed sessions by identity. Position changes, filter changes and local marks cannot create a new report. The overview in `src/patch.ts` uses `drawShader` for two vertical samples per terminal row. It uses the same wrapped lines and scroll offset as the text.
+The built-in scene uses `createCanvas('braille')` and `drawCanvas` for eight dots per cell. Two springs move the selection highlight and change the wave profile on host switches. A single transition carries a pulse through the wave and highlights changed sessions by identity. Position changes, filter changes and local marks cannot create a new report. The overview in `src/patch.ts` uses `drawShader` for two vertical samples per terminal row. It uses the same wrapped lines and scroll offset as the text.
 
 Keep animation on the TUI frame clock. No terminal I/O, Git work, provider requests or persistent writes belong in a scene. The offline browser maps cells onto a physical pixel grid, leaving the text selectable. Its animation loop advances the same TUI clock only while a frame is requested.
 

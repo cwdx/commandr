@@ -117,10 +117,10 @@ function resize() {
   screen.append(ruler)
   cellWidth = ruler.getBoundingClientRect().width / 100
   ruler.remove()
-  const columns = Math.max(40, Math.floor(w / cellWidth))
+  const columns = Math.max(34, Math.floor(w / cellWidth))
   const rowHeight = Math.round(parseFloat(getComputedStyle(screen).fontSize) * 1.34)
   screen.style.lineHeight = rowHeight + 'px'
-  const rows = Math.max(23, Math.floor(h / rowHeight))
+  const rows = Math.max(13, Math.floor(h / rowHeight))
   const width = Math.round(columns * cellWidth), height = rows * rowHeight
   screen.style.width = pixels.style.width = width + 'px'
   pixels.style.height = height + 'px'
@@ -137,7 +137,7 @@ function press(key: string) {
   if (key === '+') app.type(key)
   else app.press(key)
   paint()
-  const b = buttons.find(b => b.dataset.key === (key === 'j' ? 'down' : key === 'k' ? 'up' : key))
+  const b = buttons.find(b => b.dataset.key === key)
   if (b) {
     b.classList.add('pressed')
     setTimeout(() => b.classList.remove('pressed'), 115)
@@ -147,7 +147,6 @@ function press(key: string) {
 // Offline-only walkthrough. A real keystroke or tap always takes over immediately.
 const play = document.querySelector<HTMLButtonElement>('#play')!
 const guide = document.querySelector<HTMLElement>('#guide')!
-const hint = guide.innerHTML
 const tour:[string,number,string][] = [
   ['j',950,'Follow the selection to the VPS.'],
   ['j',1000,'The guide is ready on studio.'],
@@ -164,7 +163,7 @@ function stopTour() {
   next=0
   play.textContent='Play demo'
   delete play.dataset.playing
-  guide.innerHTML=hint
+  guide.textContent=''
 }
 play.onclick = () => {
   play.blur()

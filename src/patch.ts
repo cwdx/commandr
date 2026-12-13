@@ -2,7 +2,7 @@ import { drawShader, widthOf, type Frame, type Rect } from 'tui'
 import { tint } from './scene.ts'
 import type { Ink, Theme } from './themes.ts'
 
-export interface Line {value:string, fg:Ink, bold:boolean, right?:string, ink?:Ink, wash?:Ink}
+export interface Line {value:string, fg:Ink, right?:string, ink?:Ink, wash?:Ink, key?:string}
 
 // Read ordinary unified hunks, never count header paths or combined conflict records.
 export function patchLines(patch:string) {

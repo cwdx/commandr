@@ -3379,6 +3379,199 @@ function text(frame, x, y, value, style = 0, clip = frame.rect) {
 function paint(frame, rect, style = 0) {
   fill(frame.cells, rect, typeof style === "number" ? style : frame.styles.style(style));
 }
+function finite(value, fallback) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+function resolveSize(size) {
+  if (typeof size === "number") {
+    const value = finite(size, 0);
+    return value >= 0 ? { size: Math.floor(value), weight: 0, percent: 0, min: 0, max: Infinity } : { size: 0, weight: -value, percent: 0, min: 0, max: Infinity };
+  }
+  const grow = Math.max(0, finite(size.grow, 0));
+  const min = Math.max(0, Math.floor(finite(size.min, 0)));
+  const max = size.max === void 0 ? Infinity : Math.max(min, Math.floor(finite(size.max, 0)));
+  if (size.cells !== void 0) {
+    return {
+      size: Math.max(0, Math.floor(finite(size.cells, 0))),
+      weight: grow,
+      percent: 0,
+      min,
+      max
+    };
+  }
+  return {
+    size: 0,
+    weight: grow,
+    percent: Math.max(0, finite(size.percent, 0)),
+    min,
+    max
+  };
+}
+function growParts(parts, amount) {
+  let pool = amount;
+  let active = parts.filter((part) => part.weight > 0 && part.size < part.max);
+  while (pool > 0 && active.length > 0) {
+    let weights = 0;
+    for (const part of active) {
+      weights += part.weight;
+    }
+    let given = 0;
+    let capped = false;
+    for (const part of active) {
+      const share = Math.floor(pool * part.weight / weights);
+      const room2 = part.max - part.size;
+      if (share > room2) {
+        capped = true;
+      }
+      const take = Math.max(0, Math.min(share, room2));
+      part.size += take;
+      given += take;
+    }
+    pool -= given;
+    active = active.filter((part) => part.size < part.max);
+    if (pool > 0 && active.length > 0 && !capped) {
+      const last = active[active.length - 1];
+      const take = Math.min(pool, last.max - last.size);
+      last.size += take;
+      pool -= take;
+      active = active.filter((part) => part.size < part.max);
+    }
+  }
+}
+function numericSizes(sizes) {
+  for (const size of sizes) {
+    if (typeof size !== "number") {
+      return false;
+    }
+  }
+  return true;
+}
+function fixedAfter(sizes, start) {
+  for (let index = start; index < sizes.length; index++) {
+    const later = sizes[index];
+    if (typeof later !== "number" || later < 0) {
+      return false;
+    }
+  }
+  return true;
+}
+function splitNumbers(rect, direction, sizes, gap) {
+  const total = direction === "rows" ? rect.rows : rect.columns;
+  let fixed = gap * Math.max(0, sizes.length - 1);
+  let shares = 0;
+  for (let index = 0; index < sizes.length; index++) {
+    const value = sizes[index];
+    const size = typeof value === "number" ? value : 0;
+    if (size >= 0) {
+      fixed += size;
+    } else {
+      shares -= size;
+    }
+  }
+  const left = Math.max(0, total - fixed);
+  const out = [];
+  let at = 0;
+  let given = 0;
+  for (let index = 0; index < sizes.length; index++) {
+    const value = sizes[index];
+    const size = typeof value === "number" ? value : 0;
+    let length = size >= 0 ? size : Math.floor(left * -size / Math.max(1, shares));
+    if (size < 0) {
+      given += length;
+      if (fixedAfter(sizes, index + 1)) {
+        length += left - given;
+      }
+    }
+    length = Math.max(0, Math.min(length, total - at));
+    out.push(direction === "rows" ? { x: rect.x, y: rect.y + at, columns: rect.columns, rows: length } : { x: rect.x + at, y: rect.y, columns: length, rows: rect.rows });
+    at += length + gap;
+  }
+  return out;
+}
+function split(rect, direction, sizes, gap = 0) {
+  if (numericSizes(sizes)) {
+    return splitNumbers(rect, direction, sizes, gap);
+  }
+  const total = direction === "rows" ? rect.rows : rect.columns;
+  const available = Math.max(0, total - gap * Math.max(0, sizes.length - 1));
+  const parts = [];
+  for (const size of sizes) {
+    parts.push(resolveSize(size));
+  }
+  let percentTotal = 0;
+  for (const part of parts) {
+    if (part.percent > 0) {
+      percentTotal += part.percent;
+      part.size = Math.floor(available * part.percent / 100);
+    }
+    part.size = Math.max(part.min, Math.min(part.max, part.size));
+  }
+  let used = 0;
+  for (const part of parts) {
+    used += part.size;
+  }
+  if (used < available) {
+    const grow = parts.filter((part) => part.weight > 0);
+    if (grow.length > 0) {
+      growParts(grow, available - used);
+    } else if (percentTotal >= 100) {
+      let left = available - used;
+      let moved = left > 0;
+      while (left > 0 && moved) {
+        moved = false;
+        for (let index = parts.length - 1; index >= 0 && left > 0; index--) {
+          const part = parts[index];
+          if (part.percent > 0 && part.size < part.max) {
+            part.size++;
+            left--;
+            moved = true;
+          }
+        }
+      }
+    }
+  }
+  let excess = -available;
+  for (const part of parts) {
+    excess += part.size;
+  }
+  for (let index = parts.length - 1; index >= 0 && excess > 0; index--) {
+    const room2 = parts[index].size - parts[index].min;
+    const take = Math.min(room2, excess);
+    parts[index].size -= take;
+    excess -= take;
+  }
+  const out = [];
+  let at = 0;
+  for (const part of parts) {
+    const start = Math.min(at, total);
+    const length = Math.max(0, Math.min(part.size, total - start));
+    out.push(direction === "rows" ? { x: rect.x, y: rect.y + start, columns: rect.columns, rows: length } : { x: rect.x + start, y: rect.y, columns: length, rows: rect.rows });
+    at = start + length + gap;
+  }
+  return out;
+}
+function align(rect, options = {}) {
+  const width = Math.max(0, Math.min(Math.floor(finite(options.width, rect.columns)), rect.columns));
+  const height = Math.max(0, Math.min(Math.floor(finite(options.height, rect.rows)), rect.rows));
+  const horizontal = options.horizontal ?? "start";
+  const vertical = options.vertical ?? "start";
+  return {
+    x: rect.x + (horizontal === "center" ? Math.floor((rect.columns - width) / 2) : horizontal === "end" ? rect.columns - width : 0),
+    y: rect.y + (vertical === "center" ? Math.floor((rect.rows - height) / 2) : vertical === "end" ? rect.rows - height : 0),
+    columns: width,
+    rows: height
+  };
+}
+function inset(rect, padding) {
+  const vertical = typeof padding === "number" ? padding : padding[0];
+  const horizontal = typeof padding === "number" ? padding : padding[1];
+  return {
+    x: rect.x + horizontal,
+    y: rect.y + vertical,
+    columns: Math.max(0, rect.columns - horizontal * 2),
+    rows: Math.max(0, rect.rows - vertical * 2)
+  };
+}
 
 // node_modules/tui/dist/draw/shader.js
 var UPPER2 = 9600;
@@ -3403,6 +3596,136 @@ function drawShader(frame, rect, shade) {
       setCell(cells2, column, row, UPPER2, style);
     }
   }
+}
+
+// node_modules/tui/dist/search/filter.js
+var RESUME = 24;
+function matchesCase(query) {
+  for (let index = 0; index < query.length; index++) {
+    const code = query.charCodeAt(index);
+    if (code >= 65 && code <= 90) {
+      return true;
+    }
+  }
+  return false;
+}
+var failureQuery = "";
+var failureTable = new Int32Array(0);
+function failureOf(query) {
+  if (query === failureQuery) {
+    return failureTable;
+  }
+  const table = new Int32Array(query.length);
+  for (let index = 1, length = 0; index < query.length; index++) {
+    const code = query.charCodeAt(index);
+    while (length > 0 && code !== query.charCodeAt(length)) {
+      length = table[length - 1] ?? 0;
+    }
+    if (code === query.charCodeAt(length)) {
+      length++;
+    }
+    table[index] = length;
+  }
+  failureQuery = query;
+  failureTable = table;
+  return table;
+}
+function resumeMatch(value, query, at) {
+  const table = failureOf(query);
+  const length = query.length;
+  let matched = 0;
+  for (; at < value.length; at++) {
+    let code = value.charCodeAt(at);
+    if (code >= 65 && code <= 90) {
+      code += 32;
+    }
+    while (matched > 0 && code !== query.charCodeAt(matched)) {
+      matched = table[matched - 1] ?? 0;
+    }
+    if (code === query.charCodeAt(matched) && ++matched === length) {
+      return at - length + 1;
+    }
+  }
+  return -1;
+}
+function findMatch(value, query, from = 0) {
+  if (!query) {
+    return -1;
+  }
+  if (matchesCase(query)) {
+    return value.indexOf(query, from);
+  }
+  const length = query.length;
+  const first = query.charCodeAt(0);
+  const last = value.length - length;
+  const window = length < RESUME ? length : RESUME;
+  for (let at = Math.max(0, from); at <= last; at++) {
+    let code = value.charCodeAt(at);
+    if (code >= 65 && code <= 90) {
+      code += 32;
+    }
+    if (code !== first) {
+      continue;
+    }
+    let index = 1;
+    while (index < window) {
+      let next = value.charCodeAt(at + index);
+      if (next >= 65 && next <= 90) {
+        next += 32;
+      }
+      if (next !== query.charCodeAt(index)) {
+        break;
+      }
+      index++;
+    }
+    if (index === length) {
+      return at;
+    }
+    if (index === window) {
+      return resumeMatch(value, query, at);
+    }
+  }
+  return -1;
+}
+function drawMatches(frame, x, y, value, query, style = 0, clip = frame.rect, match = frame.theme.match) {
+  if (y < clip.y || y >= clip.y + clip.rows) {
+    return x;
+  }
+  const cells2 = frame.cells;
+  const base = typeof style === "number" ? style : frame.styles.style(style);
+  const end = Math.min(cells2.columns, clip.x + clip.columns);
+  const left = Math.max(x, clip.x);
+  const after = write(cells2, x, y, value, base, end, clip.x);
+  let start = findMatch(value, query);
+  if (start < 0 || y < 0 || y >= cells2.rows) {
+    return after;
+  }
+  const id = typeof match === "number" ? match : frame.styles.style(match);
+  const rowStart = y * cells2.columns;
+  const origin = Math.max(left, 0);
+  let column = x;
+  let index = 0;
+  while (index < value.length && column < end && start >= 0) {
+    const unit = value.charCodeAt(index);
+    let next = index + 1;
+    let width = 1;
+    if (unit < 32 || unit >= 127 || next < value.length && value.charCodeAt(next) >= 128) {
+      const packed = scan(value, index, cells2.ambiguousWidth);
+      next = clusterEnd(packed);
+      width = clusterWidth(packed);
+    }
+    if (index >= start && column >= origin) {
+      for (let cell = column; cell < column + width && cell < end; cell++) {
+        cells2.styles[rowStart + cell] = id;
+      }
+    }
+    column += width;
+    index = next;
+    if (index >= start + query.length) {
+      start = findMatch(value, query, index);
+    }
+  }
+  return after;
 }
 
 // node_modules/tui/dist/motion/motion.js
@@ -5369,21 +5692,21 @@ function runApp(options) {
 var themes = [
   {
     name: "tide",
-    bg: "#0a0f15",
-    panel: "#101922",
-    line: "#182632",
-    active: "#133839",
-    sky: "#384276",
-    sunset: "#f58b83",
-    water: "#245469",
-    sun: "#ffe6a2",
-    accent: "#66e4c2",
-    text: "#edf5fa",
-    secondary: "#a8bece",
-    muted: "#8299ac",
-    warning: "#ffca79",
-    error: "#ff8d8a",
-    info: "#98bfff"
+    bg: "#101216",
+    panel: "#15181d",
+    line: "#22272e",
+    active: "#1c2528",
+    sky: "#7582ac",
+    sunset: "#9c8ba1",
+    water: "#81bdb0",
+    sun: "#d4e7df",
+    accent: "#9fcabc",
+    text: "#e3e6e7",
+    secondary: "#b1b8c0",
+    muted: "#828c99",
+    warning: "#d3b589",
+    error: "#d39795",
+    info: "#a3b3cc"
   },
   {
     name: "ember",
@@ -5598,169 +5921,72 @@ function mix(a, b, t) {
 function tint(a, b, t) {
   return "#" + mix(rgb3(a), rgb3(b), Math.round(t * 32) / 32).toString(16).padStart(6, "0");
 }
-var letters = [
-  "0111 0110 10001 10001 0110 10001 1110 1110",
-  "1000 1001 11011 11011 1001 11001 1001 1001",
-  "1000 1001 10101 10101 1111 10101 1001 1110",
-  "1000 1001 10001 10001 1001 10011 1001 1010",
-  "0111 0110 10001 10001 1001 10001 1110 1001"
-];
-var wordmarkWidth = letters[0].length;
-function coast(width) {
-  return width >= 82 ? wordmarkWidth + 7 : 21;
-}
-function wordmark(c, x, y, t) {
-  for (let j = 0; j < 5; j++) {
-    const ink = mix(rgb3(t.accent), rgb3(t.text), (4 - j) * 0.12);
-    for (let i = 0; i < letters[j].length; i++) if (letters[j][i] === "1") c.set(x + i, y + j, ink);
-  }
-}
-var distant = [0, 0, 1, 3, 4, 3, 5, 4, 7, 5, 4, 3, 4, 2, 3, 2, 1, 0, 0, 1, 2, 1, 3, 2, 4, 3, 5, 5, 3, 1];
-var near = [0, 1, 4, 6, 5, 3, 4, 6, 8, 7, 6, 4, 3, 2, 1, 2, 1, 0, 0, 0, 0, 0, 1, 2, 2, 3, 2, 4, 6, 5];
-function ridge(points, u) {
-  const v = Math.max(0, Math.min(points.length - 1.01, 1 + u * (points.length - 3)));
-  const i = Math.floor(v);
-  return points[i] + (points[i + 1] - points[i]) * (v - i);
-}
-function landscape(c, t, start, shift, phase) {
-  const w = c.width - start, h = c.height, water = Math.round(h * 0.69);
-  const base = rgb3(t.bg), light = rgb3(t.text), mint = rgb3(t.accent);
-  const sky = rgb3(t.sky), glow = rgb3(t.sunset), sea = rgb3(t.water);
-  const sun = Math.round(w * 0.615 - shift * 0.23), radius = Math.max(2.05, h * 0.232);
-  const sy = water - Math.round(radius) - 0.8, sunInk = rgb3(t.sun);
-  const beacon = Math.round(w * 0.835 - shift * 0.8);
-  const pulse = Math.sin(Math.PI * phase);
-  const pale = (base >> 8 & 255) > (light >> 8 & 255);
-  const land = pale ? mix(sky, base, 0.24) : base;
-  for (let x = 0; x < w; x++) {
-    const at = start + x, u = x / w;
-    const halo = Math.max(0, 1 - Math.abs(x - sun) / (w * 0.48));
-    const far = water - Math.round(ridge(distant, (x + shift * 0.4) / w) * h / 18);
-    const mid = water - Math.round(ridge(near, (x + shift) / w) * h / 21);
-    const shore = water + Math.round((u + shift / w - 0.25) * h * 0.95);
-    for (let y = 0; y < h; y++) {
-      let ink = base;
-      if (y < water) {
-        const level2 = (y + 1) / water;
-        ink = mix(base, sky, 0.26 + 0.74 * level2);
-        ink = mix(ink, glow, Math.round(16 * level2 * level2 * (0.4 + 0.6 * halo)) / 16);
-        const dx = x - sun, dy = y - sy;
-        const disk = Math.min(1, radius + 0.5 - Math.sqrt(dx * dx * 0.88 + dy * dy * 1.25));
-        if (disk > 0) ink = mix(ink, mix(sunInk, glow, Math.max(0, level2 - 0.52) * 0.9), disk);
-        if (y >= far) ink = mix(sky, glow, 0.23);
-        if (y >= mid) ink = mix(base, sky, 0.62);
-      } else {
-        const depth = y - water;
-        ink = mix(sea, base, depth / (h - water));
-        const glint = (x + depth * 5 + Math.round(phase * 9)) % 9;
-        if (Math.abs(x - sun + depth % 2) <= radius + depth * 0.45 && depth % 2 === 0)
-          ink = mix(ink, sunInk, glint < 7 ? 0.72 - depth * 0.075 : 0.22);
-        else if (glint < 2 && (x + depth * 3) % 7 < 3) ink = mix(ink, mint, 0.27);
-      }
-      if (y >= shore && u < 0.415) ink = land;
-      if (x >= beacon - 6 && y >= water + 1 - Math.min(3, Math.floor((x - beacon + 2) / 5))) ink = land;
-      c.set(at, y, ink);
+function tide(frame, area, c, theme, shift, phase) {
+  c.resize(area.columns, area.rows);
+  const base = rgb3(theme.bg);
+  const pulse = phase < 1 ? Math.sin(Math.PI * phase) : 0;
+  for (let strand = 0; strand < 3; strand++) {
+    let last = 0;
+    const ink = rgb3(strand === 0 ? theme.sky : strand === 1 ? theme.sunset : theme.water);
+    for (let x = 0; x < c.width; x++) {
+      const u = x / (c.width - 1), a = strand / 2;
+      const v = u + shift * 0.055;
+      const envelope = Math.sin(u * Math.PI);
+      const wave = Math.sin(v * 9.3 - 3 + a * 1.8) * 0.68 + Math.sin(v * 13.6 + 2.35 - a * 0.7) * 0.32;
+      const distance = (u - phase) * 9;
+      const crest = pulse * Math.exp(-distance * distance);
+      const y = Math.round((0.53 + envelope * (0.41 * wave + (a - 0.5) * 0.24 - crest * 0.07)) * (c.height - 1));
+      const shade = Math.round(envelope * (0.44 + 0.36 * a) * 16) / 16;
+      const color = mix(mix(base, ink, shade), rgb3(theme.sun), Math.round(crest * envelope * 9) / 12);
+      if (x) c.line(x - 1, last, x, y, color);
+      last = y;
     }
   }
-  const stars = [0.15, 0.28, 0.23, 0.12, 0.36, 0.31, 0.42, 0.1, 0.48, 0.22, 0.71, 0.18, 0.77, 0.29, 0.91, 0.09];
-  for (let i = 0; i < stars.length; i += 2) {
-    const x = start + Math.round(w * stars[i]), y = Math.floor(water * stars[i + 1]);
-    c.set(x, y, mix(c.get(x, y), light, i % 3 === 0 ? 0.35 : 0.2));
+  drawCanvas(frame, area, c);
+  for (let y = area.y; y < area.y + area.rows; y++) for (let x = area.x; x < area.x + area.columns; x++) {
+    const i = y * frame.cells.columns + x;
+    if (frame.cells.chars[i] >= 10240 && frame.cells.chars[i] <= 10495)
+      frame.cells.styles[i] = frame.styles.colors(frame.styles.foregrounds[frame.cells.styles[i]], base);
   }
-  const lamp = start + beacon, tip = Math.max(1, water - Math.round(h * 0.47));
-  if (phase < 1 && w >= 32) {
-    const reach = Math.round(Math.min(0.35 * w, 38) * Math.min(1, phase * 3));
-    for (let n = 1; n <= reach; n++) {
-      const x = lamp - n, point = tip + n * (phase - 0.55) * 0.46;
-      for (let y = Math.floor(point); y <= Math.ceil(point); y++) {
-        const alpha = (1 - Math.abs(point - y)) * pulse * (1 - n / (reach + 1));
-        if (y >= 0 && y < water) c.set(x, y, mix(c.get(x, y), sunInk, Math.round(alpha * 8) / 8));
-      }
-    }
-  }
-  if (w >= 42 && h >= 10) {
-    c.rect(lamp - 1, tip + 2, 3, water - tip, land);
-    c.rect(lamp - 1, tip + 2, 2, water - tip - 1, mix(sky, pale ? base : light, 0.87));
-    c.rect(lamp - 1, tip + 3, 2, 1, glow);
-    c.set(lamp, water - 1, base);
-    c.rect(lamp - 2, tip + 1, 5, 1, base);
-    c.rect(lamp - 1, tip - 1, 3, 1, land);
-    c.set(lamp, tip - 2, land);
-    c.rect(lamp - 1, tip, 2, 1, sunInk);
-    c.set(lamp + 1, tip, base);
-    c.rect(lamp + 2, water - 1, 5, 2, land);
-    c.rect(lamp + 3, water - 2, 3, 1, land);
-    c.set(lamp + 3, water - 1, sunInk);
-  } else if (w >= 32) {
-    c.rect(lamp - 1, tip + 1, 2, water - tip, land);
-    c.rect(lamp - 1, tip + 2, 1, water - tip - 2, mix(sky, light, 0.7));
-    c.set(lamp - 1, tip, sunInk);
-    c.set(lamp - 1, tip - 1, land);
-  }
-  const pines = w < 42 ? [0.18] : [0.119, 0.168, 0.219, 0.275, 0.942, 0.988];
-  for (const u of pines) {
-    const x = start + Math.round(u * w - shift * 1.12);
-    const foot = water + Math.round(u > 0.8 ? -1 : (u - 0.25) * h * 0.95);
-    const size = Math.max(3, Math.round(h * (u === 0.168 || u === 0.988 ? 0.48 : 0.32)));
-    for (let y = 0; y < size; y++) {
-      const r = Math.floor((y + 1) * 0.5);
-      c.rect(x - r, foot - size + y, 2 * r + 1, 1, land);
-    }
-    c.set(x, foot, land);
-  }
-  const fade = Math.min(Math.floor(w * 0.32), 18);
-  for (let x = 0; x < fade; x++) for (let y = 0; y < h; y++)
-    c.set(start + x, y, mix(base, c.get(start + x, y), x / fade));
 }
 function createScene() {
-  const sky = createCanvas("blocks");
-  const pan = createSpring(0, { stiffness: 90, damping: 19, precision: 0.08 });
-  const rail = createSpring(0, { stiffness: 740, damping: 48, precision: 0.12 });
-  const flare = createTransition(1, { duration: 1080, easing: linear });
+  const lines = createCanvas("braille");
+  const pan = createSpring(0, { stiffness: 130, damping: 22, precision: 0.01 });
+  const rail = createSpring(0, { stiffness: 680, damping: 50, precision: 0.08 });
+  const ripple = createTransition(1, { duration: 850, easing: linear });
   const previous = /* @__PURE__ */ new Map();
   const fresh = /* @__PURE__ */ new Set();
   let size = "";
-  return function scene(frame, d, all, row, top, pad, aim) {
-    const w = frame.rect.columns;
+  return function scene(frame, d, all, row, area, aim) {
     const still = d.reducedMotion || d.plain;
-    const dim = w + "/" + top + "/" + frame.rect.rows;
+    const dim = frame.rect.columns + "/" + frame.rect.rows + "/" + area.rows;
     const host2 = row?.remote ? d.machines.findIndex((m) => m.name === row.host) + 1 : 0;
-    const target = host2 === 0 ? 0 : (host2 % 2 === 0 ? -1 : 1) * Math.min(w / 26, 5);
+    const target = host2 ? (host2 % 2 === 0 ? -1 : 1) * (1 + host2 % 5 * 0.15) : 0;
     function updated(r) {
       const p = previous.get(r.id);
       return !p || p.online !== r.online || p.mark.report !== r.mark.report || p.mark.tree !== r.mark.tree || p.mark.peers !== r.mark.peers;
     }
-    const changed = previous.size !== all.length || all.some(updated);
-    if (changed) {
+    if (previous.size !== all.length || all.some(updated)) {
       fresh.clear();
       if (previous.size) {
         for (const r of all) if (updated(r)) fresh.add(r.id);
       }
       previous.clear();
       for (const r of all) previous.set(r.id, r);
+      if (fresh.size) {
+        ripple.set(0);
+        ripple.to(1);
+      }
     }
     if (still || dim !== size || aim <= 0 || rail.target <= 0) rail.set(aim);
     else rail.to(aim);
-    if (still || top < 4 || dim !== size) pan.set(target);
+    if (still || !area.rows || dim !== size) pan.set(target);
     else pan.to(target);
-    if (still || top < 4) flare.set(1);
-    else if (changed) {
-      flare.set(0);
-      flare.to(1);
-    }
+    if (still || !area.rows && !aim) ripple.set(1);
     size = dim;
-    const phase = flare.update(frame), shift = pan.update(frame);
-    if (top >= 4) {
-      sky.resize(w, top);
-      const full = w >= 82 && top >= 5;
-      landscape(sky, d.theme, coast(w), shift, phase);
-      if (full) {
-        sky.rect(pad, 0, letters[0].length, top * 2, rgb3(d.theme.bg));
-        wordmark(sky, pad, top - 5, d.theme);
-      }
-      drawCanvas(frame, { x: 0, y: 0, columns: w, rows: top }, sky);
-    }
-    return { cursor: rail.update(frame), pulse: Math.sin(phase * Math.PI), fresh };
+    const phase = ripple.update(frame), shift = pan.update(frame);
+    if (area.rows) tide(frame, area, lines, d.theme, shift, phase);
+    return { cursor: rail.update(frame), pulse: phase < 1 ? Math.sin(phase * Math.PI) : 0, fresh };
   };
 }
 
@@ -5798,14 +6024,14 @@ function drawOverview(frame, rect, lines, offset, t) {
 }
 
 // src/phone.ts
-function actions(d) {
+function actions(d, seen = false) {
   if (d.typing) return [["Clear", "escape"], ["Find", "enter"]];
+  if (d.pane === "sessions") return [["Back", "escape"], ["Up", "up"], ["Down", "down"], [d.unseen ? "All" : "Review", "tab"]];
   if (d.pane === "screen" && d.mode !== "demo") return d.mode === "core" ? [["Back", "escape"], ["Reload", "p"], ["Watch", "o"], ["Attach", "enter"]] : [["Back", "escape"], ["Reload", "p"], ["Focus", "enter"]];
   if (d.pane === "extension" && d.panelTitle === "Phone handoff" && d.mode === "herdr")
     return [["Back", "escape"], ["Up", "pageup"], ["Down", "pagedown"], ["Copy", "y"]];
   if (d.pane !== "brief") return [["Back", "escape"], ["Up", "pageup"], ["Down", "pagedown"], ["Theme", "t"]];
-  const last = ["More", ";"];
-  return [[d.unseen ? "All" : "Queue", "tab"], ["Seen", " "], ["Diff", "d"], ["Peek", "p"], last];
+  return [["\u2191", "up"], ["\u2193", "down"], [seen ? "Reopen" : "Seen", " "], ["Diff", "d"], ["Peek", "p"], ["More", ";"]];
 }
 function route(row, mode, session) {
   if (mode !== "herdr") return [
@@ -5849,6 +6075,7 @@ function help(d) {
   return [
     "j k      Move through sessions or scroll a view",
     "/        Match host, task, name, status or path",
+    "Left     Open sessions on a phone",
     "Tab      Toggle the unseen review queue",
     "f        Isolate the selected task across hosts",
     "Space    Mark seen locally / reopen",
@@ -5870,17 +6097,16 @@ function help(d) {
 }
 function draw(frame, d, list, all, scene) {
   const { columns: w, rows: h } = frame.rect;
-  const { bg, panel, active, accent: mint, text: white, secondary: gray, muted: dim, warning: gold, error: red, info: blue } = d.theme;
+  const { bg, active, accent: mint, text: white, secondary: gray, muted: dim, warning: gold, error: red } = d.theme;
   function color(r) {
-    return !r.online || r.seen ? dim : r.state === "blocked" ? gold : r.needs ? red : r.review ? mint : blue;
+    return !r.online || r.seen ? dim : r.state === "blocked" ? gold : r.needs ? red : r.review ? mint : dim;
   }
   const hits = { width: 0, rows: [], buttons: [], widthHint: 35 };
   function block(x2, y2, columns, rows, bg2) {
     if (columns > 0 && rows > 0) paint(frame, { x: x2, y: y2, columns, rows }, { bg: bg2 });
   }
-  function put(x2, y2, value, fg = white, bold = false, back = bg, max = w - x2 - 1) {
-    if (y2 < 0 || y2 >= h || max <= 0 || x2 < 0) return;
-    text(frame, x2, y2, truncate(clean(value), max, "\u2026"), { fg, bg: back, bold });
+  function put(x2, y2, value, fg = gray, back = bg, max = w - x2 - 1) {
+    if (y2 >= 0 && y2 < h && max > 0 && x2 >= 0) text(frame, x2, y2, truncate(clean(value), max, "\u2026"), { fg, bg: back });
   }
   block(0, 0, w, h, bg);
   if (w < 34 || h < 13) {
@@ -5888,136 +6114,160 @@ function draw(frame, d, list, all, scene) {
     return hits;
   }
   const wide2 = w >= 88 && !d.phone;
-  const side = wide2 ? Math.max(36, Math.min(52, Math.round(w * 0.38))) : w;
-  const pad = wide2 && w >= 100 ? 3 : 2;
+  const picker = !wide2 && (d.pane === "sessions" || d.typing);
+  const roomy = h >= 30 && !d.plain;
+  const pad = wide2 ? w >= 112 ? 4 : 3 : w >= 44 ? 3 : 2;
+  const gap = wide2 ? Math.min(12, Math.floor(w * 0.075)) : 0;
+  const footHeight = h >= 19 ? 3 : 1;
+  const banner = roomy ? 6 : h >= 21 && !d.plain ? 4 : 2;
+  const [head, body, foot] = split(frame.rect, "rows", [banner, -1, footHeight]);
+  const [rail, page] = split(inset(body, [0, pad]), "columns", [wide2 ? Math.max(32, Math.min(46, Math.floor(w * 0.33))) : 0, -1], gap);
+  const side = wide2 ? rail.x + rail.columns : w - pad;
   const index = list.findIndex((r) => r.id === d.selected);
   const row = list[index];
   const pending = all.filter((r) => r.online && r.review && !r.seen).length;
   const offline = d.machines.filter((m) => m.state !== "connected").map((m) => m.name);
-  const mode = !d.ready ? "OFFLINE" : d.mode === "demo" ? "DEMO" : d.mode === "herdr" ? "HERDR" : "CORE";
-  const hosts = d.machines.length + 1;
-  const scenic = !d.plain && (wide2 ? h >= 25 : h >= 30);
-  const banner = wide2 ? Math.min(8, Math.max(4, h - 25)) : h >= 39 ? 6 : h >= 37 ? 5 : 4;
-  const top = scenic ? banner : h >= 19 ? 3 : 2;
-  const head = top === 2 ? 0 : top === 6 && w < 82 ? 2 : 1;
-  const badge = pending + (w < 42 || scenic && w >= 82 && (all.length >= 10 || !d.ready) ? " new" : " to review");
-  const label = hosts + (hosts === 1 ? " host" : " hosts") + " \xB7 " + all.length + (all.length === 1 ? " session" : " sessions");
-  const footHeight = h >= 19 ? 3 : 1;
-  const footer = h - footHeight;
   const notice = d.problem || d.gitError || d.notice || (offline.length ? "Offline \xB7 " + offline.join(", ") : "");
-  const end = footer - (notice ? 1 : 0);
-  const tall = h >= 25;
-  const nav = top + (tall ? 1 : 0);
-  const first = nav + (wide2 || h - top >= 34 ? 2 : 1);
-  const stride = wide2 ? footer - first >= 17 ? 3 : 2 : 1;
-  const count = wide2 ? Math.max(1, Math.floor((footer - first + stride - 2) / stride)) : d.pane === "brief" ? Math.min(6, Math.max(1, Math.floor((footer - first) / 4))) : 0;
+  const end = foot.y - (notice ? 1 : 0);
+  const mode = !d.ready ? "offline" : d.mode;
+  const brandY = Math.floor((banner - 1) / 2);
+  const hosts = d.machines.length + 1;
+  const tag = mode + (wide2 ? "  \xB7  " + hosts + (hosts === 1 ? " host" : " hosts") : "");
+  put(pad, brandY, "\u224B", mint);
+  put(pad + 3, brandY, "commandr", white);
+  put(pad + 14, brandY, tag, d.ready ? dim : red);
+  const crest = align(head, {
+    width: Math.min(w - pad * 2 - 16 - tag.length, Math.floor(w * (wide2 ? 0.365 : 0.42)), 68),
+    height: wide2 ? banner - 1 : Math.min(3, banner - 1),
+    horizontal: "end"
+  });
+  crest.y = Math.floor((banner - crest.rows) / 2);
+  crest.x -= pad;
+  if (d.plain || h < 21 || crest.columns < 14) crest.rows = 0;
+  if (crest.rows) hits.buttons.push({ x: crest.x, y: crest.y, w: crest.columns, h: crest.rows, key: "." });
+  const nav = body.y;
+  const first = nav + (roomy ? 3 : 2);
+  const space = foot.y - first - (wide2 ? 0 : 1);
+  const stride = space >= 18 ? 3 : space >= 11 ? 2 : 1;
+  const count = wide2 || picker ? Math.max(1, Math.ceil((space - (picker && stride === 3 ? 1 : 0)) / stride)) : 0;
   const shown = Math.min(count, list.length);
   const start = Math.max(0, Math.min(list.length - count, index - Math.floor(count / 2)));
-  const hasList = wide2 || count > 0 || d.typing;
-  const bottom = wide2 ? footer : first + shown + (tall ? 1 : 0);
-  const aim = hasList && row && shown ? first + (index - start) * stride : 0;
-  const motion = scene(frame, d, all, row, top, pad, aim);
-  const wordmark2 = scenic && w >= 82 && top >= 5;
-  const modeX = wordmark2 ? pad + wordmarkWidth - mode.length - 2 : scenic ? pad + 10 : w - pad - mode.length - 2;
-  const modeY = wordmark2 ? top - 2 : head;
-  const badgeX = scenic ? w >= 82 ? pad + widthOf(label) + 3 : pad : modeX - pad - widthOf(badge);
-  const badgeY = scenic ? top - 2 : head;
-  if (!scenic) put(pad, head, "\u224B commandr", mint, true);
-  if (scenic && !wordmark2) put(pad, head, "commandr", mint, true);
-  if (wide2 || scenic && w >= 82) put(scenic ? pad : pad + 14, badgeY, label, gray);
-  put(badgeX, badgeY, badge, pending ? white : gray, true);
-  put(modeX, modeY, " " + mode + " ", d.ready ? scenic ? mint : bg : red, true, d.ready ? scenic ? active : mint : panel);
-  hits.buttons.push({ x: badgeX, y: badgeY - 1, w: widthOf(badge), h: 3, key: "tab" });
-  if (scenic) hits.buttons.push({ x: coast(w), y: 0, w: w - coast(w), h: top, key: "." });
-  hits.width = side;
-  if (hasList) {
-    block(0, top, side, bottom - top, panel);
-    const pos = index + 1 + "/" + list.length;
-    const edge = side - widthOf(pos) - pad;
-    if (d.typing || d.query || d.scope) {
-      const label2 = d.typing || d.query ? "/ " + d.query + (d.typing ? "\u258F" : "") : (d.unseen ? "Review" : "Sessions") + " \xB7 " + d.scope;
-      put(pad, nav, label2, mint, true, panel, edge - pad - 1);
+  const aim = row && shown ? first + (index - start) * stride : 0;
+  const motion = scene(frame, d, all, row, crest, aim);
+  const pos = index + 1 + "/" + list.length;
+  const filtered = d.typing || d.query || d.scope;
+  const badge = d.unseen ? "All sessions" : pending + " to review";
+  const navRight = side - widthOf(badge);
+  hits.width = side + 1;
+  if (wide2 || picker || d.pane === "brief") {
+    if (filtered) {
+      const label = d.typing || d.query ? "/ " + d.query + (d.typing ? "\u258F" : "") : "Task  /  " + d.scope;
+      put(pad, nav, label, mint, bg, side - pad - pos.length - 2);
+      put(side - pos.length, nav, pos, dim);
+      if (!d.typing) hits.buttons.push({ x: pad, y: nav, w: side - pad, h: 1, key: "escape" });
     } else {
-      put(pad, nav, "Sessions", d.unseen ? dim : mint, !d.unseen, panel);
-      put(pad + 11, nav, "Review", d.unseen ? mint : dim, d.unseen, panel);
-      hits.buttons.push({ x: d.unseen ? pad : pad + 11, y: nav, w: d.unseen ? 8 : 6, h: 1, key: "tab" });
+      const label = d.unseen ? "Review" : "Sessions";
+      const suffix = !wide2 && !picker ? "  \u203A" : "";
+      put(pad, nav, label, gray);
+      const n = wide2 && shown === list.length ? String(list.length) : pos;
+      const room2 = navRight - pad - label.length - 3;
+      if (room2 >= n.length) put(pad + label.length + 2, nav, n + (room2 >= n.length + suffix.length ? suffix : ""), dim);
+      put(navRight, nav, badge, pending ? mint : dim);
+      hits.buttons.push({ x: navRight - 1, y: nav - 1, w: side - navRight + 2, h: 3, key: "tab" });
+      if (!wide2) hits.buttons.push({ x: 0, y: nav - 1, w: navRight - 1, h: 3, key: picker ? "escape" : "left" });
     }
-    put(edge, nav, pos, dim, false, panel);
   }
+  const terms = d.query.toLowerCase().trim().split(/\s+/);
+  function highlight(x2, y2, value, fg, back, max) {
+    const label = truncate(clean(value), max, "\u2026");
+    const query = d.query && terms.find((word) => label.toLowerCase().includes(word));
+    if (query) drawMatches(frame, x2, y2, label, query, { fg, bg: back }, frame.rect, { fg: mint, bg: back });
+    else put(x2, y2, label, fg, back, max);
+  }
+  let clipped = false;
   for (let offset = 0; offset < shown; offset++) {
-    const i = start + offset;
-    const r = list[i];
-    const y2 = first + offset * stride;
+    let wash2 = function(y2) {
+      const distance = Math.abs(y2 - motion.cursor - (picker && stride === 3 ? 0.5 : 0));
+      const focus = stride === 3 ? Math.min(1, (picker ? 1.5 : 2) - distance) : 1 - Math.abs(at - motion.cursor) / stride;
+      const base = tint(bg, active, Math.max(0, focus));
+      return fresh ? tint(base, mint, 0.09 * fresh) : base;
+    };
+    var wash = wash2;
+    const i = start + offset, r = list[i];
+    const at = first + offset * stride;
     const selected = i === index;
-    const base = selected ? active : panel;
-    const back = motion.pulse > 0.01 && motion.fresh.has(r.id) ? tint(base, mint, 0.12 * motion.pulse) : base;
-    hits.rows[y2] = r.id;
-    if (wide2) hits.rows[y2 + 1] = r.id;
-    if (back !== panel) block(0, y2, side, wide2 ? 2 : 1, back);
-    const type = status(r);
-    const host2 = truncate(r.host, wide2 ? 14 : 8, "\u2026");
-    const edge = side - pad - widthOf(host2);
-    const icon = r.seen ? "\u2713" : !r.online ? "\xD7" : r.needs ? r.state === "blocked" ? "?" : "!" : r.review ? "\u25C6" : r.state === "working" ? "\u25CF" : "\u25CB";
-    const nameX = pad + 2;
-    put(pad, y2, icon, color(r), true, back);
-    put(nameX, y2, title(r.t), selected ? white : r.seen || !r.online ? dim : white, selected, back, edge - nameX - 1);
-    put(edge, y2, host2, selected ? mint : dim, false, back);
-    if (wide2) {
-      const infoX = nameX + 11;
-      const room2 = side - infoX - pad;
-      const app = r.t.status?.app || "terminal";
-      const detail = app + " \xB7 " + r.project;
-      put(nameX, y2 + 1, type, color(r), false, back, 10);
-      put(infoX, y2 + 1, widthOf(detail) <= room2 ? detail : app, gray, false, back, room2);
+    const fresh = motion.fresh.has(r.id) ? motion.pulse : 0;
+    const above = stride === 3 && !picker ? 1 : 0;
+    const below = Math.min(foot.y - at - 1, stride - 1 - above);
+    for (let yy = at - above; yy <= at + below; yy++) {
+      if (yy >= end && !wide2) break;
+      hits.rows[yy] = r.id;
+      const fill2 = wash2(yy);
+      if (fill2 !== bg) block(pad - 2, yy, side - pad + 4, 1, fill2);
+    }
+    const back = wash2(at);
+    const host2 = truncate(r.host, Math.min(12, Math.floor((side - pad) / 4)), "\u2026");
+    const edge = side - widthOf(host2);
+    const icon = !r.online ? "\xD7" : r.seen ? "\xB7" : r.needs ? r.state === "blocked" ? "?" : "!" : r.changes.length ? "\u2022" : r.review ? "\u2713" : r.state === "working" ? "\xB7" : "\u25CB";
+    const nameX = pad + 3;
+    if (selected) clipped = widthOf(title(r.t)) > edge - nameX - 1;
+    put(pad, at, icon, color(r), back);
+    highlight(nameX, at, title(r.t), selected ? white : r.seen || !r.online ? dim : gray, back, edge - nameX - 1);
+    highlight(edge, at, host2, dim, back, widthOf(host2));
+    if (d.plain && selected) put(pad - 2, at, "\u203A", mint, back);
+    if (picker && stride === 3 && at + 1 < end) {
+      const meta = (r.t.status?.app || r.t.foreground?.name || "terminal") + "  \xB7  " + status(r);
+      highlight(nameX, at + 1, meta, dim, wash2(at + 1), side - nameX);
     }
   }
-  if (aim > 0) {
-    const height = wide2 ? 2 : 1;
-    const tip = Math.max(first, Math.min(bottom - height, motion.cursor));
-    const startY = Math.floor(tip);
-    const frac = tip - startY;
-    block(0, startY, 1, height, mint);
-    if (frac) {
-      block(0, startY, 1, 1, tint(mint, panel, frac));
-      block(0, startY + height, 1, 1, tint(panel, mint, frac));
-    }
-  }
-  const x = wide2 ? side + pad : pad;
-  const y = wide2 ? nav : hasList ? bottom + 1 : top + (scenic ? 1 : 0);
-  const available = Math.max(0, end - y);
-  const overview = !d.plain && d.pane === "patch" && w - x - pad >= 66 && (row?.git?.patch.split("\n", available + 1).length || 0) > available;
-  const width = w - x - pad - (overview ? 12 : 0);
+  const x = page.x;
+  const y = wide2 || !picker && d.pane !== "brief" ? nav : first;
+  const available = picker && shown ? 0 : Math.max(0, end - y);
+  const overview = !d.plain && d.pane === "patch" && page.columns >= 66 && (row?.git?.patch.split("\n", available + 1).length || 0) > available;
+  const width = page.columns - (overview ? 12 : 0);
   hits.widthHint = width;
   const lines = [];
-  const add = (s = "", fg = white, bold = false, balance = false, wash) => {
-    if (!s) lines.push({ value: "", fg, bold });
+  const add = (s = "", fg = gray, balance = false, wash2) => {
+    if (!s) lines.push({ value: "", fg });
     else {
       const message2 = clean(s);
       let parts = wrap(message2, width);
-      if (balance && parts.length === 2 && widthOf(parts[1]) < width / 2) {
-        const even = wrap(message2, Math.ceil(widthOf(message2) / 2) + 4);
-        if (even.length === 2) parts = even;
+      if (balance && parts.length > 1 && parts.length <= 4 && widthOf(parts[parts.length - 1]) < width / 2) {
+        const ideal = Math.ceil(widthOf(message2) / parts.length);
+        for (let measure = ideal; measure < Math.min(width, ideal + 10); measure++) {
+          const even = wrap(message2, measure);
+          if (even.length === parts.length) {
+            parts = even;
+            break;
+          }
+        }
       }
-      for (const value of parts) lines.push({ value, fg, bold, wash });
+      for (const value of parts) lines.push({ value, fg, wash: wash2 });
     }
   };
-  function pair(left, right, fg = white, ink = dim, bold = false) {
+  function pair(left, right, fg = white, ink = dim) {
     const room2 = width - widthOf(right) - 2;
     if (room2 < 10) {
-      add(left, fg, bold);
+      add(left, fg);
       add(right, ink);
       return;
     }
-    lines.push({ value: truncate(clean(left), room2, "\u2026"), fg, bold, right, ink });
+    lines.push({ value: truncate(clean(left), room2, "\u2026"), fg, right, ink });
   }
-  function related(t, state, ink) {
+  function related(t, state) {
     const host2 = location(t);
-    const gap = width >= 41 ? Math.max(2, 11 - widthOf(host2)) : 2;
-    pair(host2 + " ".repeat(gap) + title(t), state, gray, ink);
+    const room2 = width - widthOf(host2) - widthOf(state) - widthOf(title(t)) - 2;
+    if (room2 < 1) {
+      pair(host2, state, dim);
+      add(title(t), gray);
+      return;
+    }
+    const gap2 = Math.min(room2, Math.max(2, 11 - widthOf(host2)));
+    pair(host2 + " ".repeat(gap2) + title(t), state, gray, dim);
   }
   function edit(value, sign) {
     const ink = sign === "+" ? mint : red;
-    add(value, ink, false, false, tint(bg, ink, 0.1 + (motion.fresh.has(d.selected) ? motion.pulse * 0.07 : 0)));
+    add(value, ink, false, tint(bg, ink, 0.1 + (motion.fresh.has(d.selected) ? motion.pulse * 0.07 : 0)));
   }
   const menu = [
     ["t", "Theme \xB7 " + d.theme.name],
@@ -6031,35 +6281,38 @@ function draw(frame, d, list, all, scene) {
     ["q", "Quit"]
   ];
   if (d.pane === "menu") {
-    add("Modules and actions", mint, true);
+    add("Modules and actions", mint);
     add();
-    for (const [key2, label2] of menu) {
-      add("  " + key2 + "    " + label2, white, true);
+    for (const [key2, label] of menu) {
+      add("  " + key2 + "    " + label, white);
       add();
     }
   } else if (d.pane === "help") {
-    add("Keyboard", mint, true);
+    add("Keyboard", mint);
     add();
     for (const s of help(d)) add(s);
   } else if (!row) {
-    add(d.problem ? "Waiting for a connection" : d.query ? "No matches" : d.unseen ? "Review queue clear" : "No sessions here", mint, true);
+    add(d.problem ? "Waiting for a connection" : d.query ? "No matches" : d.unseen ? "Review queue clear" : "No sessions here", mint);
     add();
     add(d.problem || (d.unseen ? "Tab to show all sessions." : d.query || d.scope ? "Esc clears the filter." : d.mode === "herdr" ? "Open an agent in Herdr." : "Start a terminal with hc run --bg in another shell."), gray);
-  } else {
+  } else if (!picker) {
     const t = row.t;
     const where = location(t);
     const app = t.status?.app || t.foreground?.name || "terminal";
     const flag = !row.online ? "offline" : t.status?.kind || row.state;
-    const origin = where + " \xB7 " + app;
-    pair(widthOf(origin) + widthOf(flag) + 2 <= width ? origin : where, flag, gray, color(row), true);
-    if (wide2 || h >= 38 || tall && !scenic || d.pane !== "brief") add();
+    const origin = where + "  \xB7  " + app;
+    if (d.pane === "brief" && (!wide2 || clipped)) {
+      add(title(t), gray);
+    }
+    pair(widthOf(origin) + widthOf(flag) + 2 <= width ? origin : where, flag, dim, color(row));
+    add();
     if (d.pane === "brief") {
-      add(title(t), white, true);
-      add(t.status?.msg || (t.state === "finished" ? "Process ended \xB7 " + (t.reason || "exit") + " " + (t.exit_code ?? "") : t.reason || "No status reported by this program."), gray, false, true);
+      if (roomy) add();
+      add(t.status?.msg || (t.state === "finished" ? "Process ended \xB7 " + (t.reason || "exit") + " " + (t.exit_code ?? "") : t.reason || "No status reported by this program."), white, true);
       if (row.changes.length || row.seen) {
         add();
-        if (row.seen) add("Seen locally \xB7 no new evidence", dim);
-        else pair("Changed since seen", row.changes.join(" + "), mint, dim, true);
+        if (row.seen) add("Seen locally", dim);
+        else pair("Changed since seen", row.changes.join(" + "), mint);
         const last = d.recent.get(row.id);
         if (last && row.changes.includes("report") && last.msg && last.msg !== t.status?.msg)
           add("Before  " + truncate(last.msg, Math.max(10, width * 2 - 10), "\u2026"), dim);
@@ -6069,40 +6322,43 @@ function draw(frame, d, list, all, scene) {
         }
       }
       add();
+      if (roomy) add();
       if (row.git) {
-        const files = row.git.files.length + " changed";
-        const compact = (!wide2 || h - top <= 24) && widthOf(row.git.branch) + widthOf(files) + 13 <= width;
-        pair(compact ? "Worktree \xB7 " + row.git.branch : "Worktree", files, mint, dim, true);
-        if (!compact) add(row.git.branch, white, true);
-        if (wide2 && h - top >= 24) add(row.root, dim);
-        for (const file2 of row.git.files.slice(0, 5)) add(file2, file2.trimStart().startsWith("D") ? red : blue);
-        if (row.git.files.length > 5) add("  + " + (row.git.files.length - 5) + " more \xB7 d for diff", dim);
+        const count2 = row.git.files.length;
+        const files = count2 === 0 ? "clean" : count2 + (count2 === 1 ? " file" : " files") + "  \u203A";
+        add("Worktree", dim);
+        pair(row.git.branch, files, gray);
+        lines[lines.length - 1].key = "d";
       } else {
-        add("Directory", mint, true);
-        add(row.root || "Directory unavailable", white);
-        if (wide2) add(row.remote ? "Remote checkout \xB7 Git not inspected" : "No trusted Git snapshot", dim);
+        add("Directory", dim);
+        add(row.root || "Directory unavailable", gray);
       }
       if (row.peers.length) {
         add();
-        add(row.git ? "Shared checkout" : "Same directory", gold, true);
-        for (const p of row.peers) related(p.t, p.state, blue);
+        if (roomy) add();
+        add(row.git ? "Shared checkout" : "Same directory", dim);
+        for (const p of row.peers) related(p.t, p.state);
       }
       if (t.labels?.task) {
-        const linked = all.filter((p) => p.t.labels?.task === t.labels.task);
-        const others = linked.filter((p) => p.host !== row.host);
-        add();
-        pair("Task \xB7 " + t.labels.task, linked.length + " session" + (linked.length === 1 ? "" : "s"), mint, dim, true);
-        for (const p of others) related(p.t, status(p), color(p));
+        const others = all.filter((p) => p.host !== row.host && p.t.labels?.task === t.labels.task);
+        if (others.length) {
+          add();
+          if (roomy) add();
+          add("Task  /  " + t.labels.task, dim);
+          for (const p of others) related(p.t, status(p));
+        }
       }
     } else if (d.pane === "extension") {
-      add(d.panelTitle + (d.inspected === stamp(row) ? "" : " \xB7 outdated"), mint, true);
+      add(d.panelTitle + (d.inspected === stamp(row) ? "" : " \xB7 outdated"), mint);
       add();
       for (const s of d.screen.split("\n")) add(s, gray);
     } else if (d.pane === "patch") {
       const patch = patchLines(row.git?.patch || "");
       const tally = patch.clipped ? "partial diff" : "+" + patch.plus + "  \u2212" + patch.minus;
-      if (row.git) pair("Working tree \xB7 " + row.git.branch, tally, mint, white, true);
-      else add("No Git evidence", mint, true);
+      if (row.git) {
+        pair("Working tree \xB7 " + row.git.branch, tally, mint, gray);
+        add(row.root, dim);
+      } else add("No Git evidence", mint);
       add();
       if (!row.git) add(row.remote ? "Remote Git is not read. Run Commandr on that host to inspect a trusted checkout." : "Supply --repo /trusted/checkout to inspect this directory.", gray);
       else {
@@ -6113,9 +6369,9 @@ function draw(frame, d, list, all, scene) {
         for (const line of patch.rows) {
           const s = line.value;
           if (line.sign) edit(s, line.sign);
-          else if (s.startsWith("diff --git ")) add(s, white, true);
-          else if (s === "Staged" || s === "Unstaged") add(s, gold, true);
-          else add(s, s.startsWith("@@") ? blue : gray);
+          else if (s.startsWith("diff --git ")) add(s, gray);
+          else if (s === "Staged" || s === "Unstaged") add(s, dim);
+          else add(s, s.startsWith("@@") ? dim : gray);
         }
         if (patch.clipped) add("Preview truncated. Review the full diff in Git.", gold);
       }
@@ -6130,9 +6386,10 @@ function draw(frame, d, list, all, scene) {
   for (let i = 0; i < available; i++) {
     const a = lines[i + d.scroll];
     if (!a) break;
+    if (a.key) hits.buttons.push({ x, y: y + i - 1, w: width, h: 2, key: a.key });
     if (a.wash) block(x - 1, y + i, width + 2, 1, a.wash);
-    put(x, y + i, a.value, a.fg, a.bold, a.wash || bg, width);
-    if (a.right) put(x + width - widthOf(a.right), y + i, a.right, a.ink, false, bg, widthOf(a.right));
+    put(x, y + i, a.value, a.fg, a.wash || bg, width);
+    if (a.right) put(x + width - widthOf(a.right), y + i, a.right, a.ink, bg, widthOf(a.right));
   }
   if (d.pane === "menu") {
     menu.forEach(([key2], i) => {
@@ -6146,40 +6403,37 @@ function draw(frame, d, list, all, scene) {
     hits.map = { x: left, y, w: 10, h: available, count: lines.length };
   } else if (lines.length > available) {
     const down = d.scroll + available < lines.length;
-    put(w - 1, y, down ? "\u2193" : "\u2191", mint, true, bg, 1);
+    put(w - 1, y, down ? "\u2193" : "\u2191", mint, bg, 1);
     hits.buttons.push({ x: w - pad, y, w: pad, h: Math.min(3, available), key: down ? "pagedown" : "pageup" });
   }
-  if (notice) put(x, end, notice, d.problem || d.gitError || offline.length ? gold : gray, false, bg, width);
-  const footY = footer + Math.floor(footHeight / 2);
-  const bar = d.theme.line;
-  block(0, footer, w, footHeight, bar);
+  if (notice) put(x, end, notice, d.problem || d.gitError || offline.length ? gold : gray, bg, width);
+  const footY = foot.y + Math.floor(footHeight / 2);
   if (!wide2) {
-    const buttons = actions(d);
+    const buttons = actions(d, !!row?.seen);
+    const slots = split(foot, "columns", buttons.map(([label]) => ({ min: label.length + 1, grow: 1 })));
     buttons.forEach(([name, key2], i) => {
-      const left = Math.floor(w * i / buttons.length);
-      const length = Math.floor(w * (i + 1) / buttons.length) - left;
-      put(left + Math.floor((length - widthOf(name)) / 2), footY, name, mint, true, bar, length);
-      hits.buttons.push({ x: left, y: footer, w: length, h: footHeight, key: key2 });
+      const slot = slots[i];
+      put(slot.x + Math.max(0, Math.floor((slot.columns - widthOf(name)) / 2)), footY, name, key2 === "p" ? mint : gray, bg, slot.columns);
+      hits.buttons.push({ x: slot.x, y: foot.y, w: slot.columns, h: footHeight, key: key2 });
     });
   } else {
-    const action = d.mode === "demo" ? "n event" : "r refresh";
-    const keys = d.typing ? ["Enter apply", "Esc clear"] : d.pane === "screen" && d.mode !== "demo" ? d.mode === "core" ? ["Enter attach", "o observe", "Esc back"] : ["Enter focus pane", "Esc back"] : d.pane !== "brief" ? ["Esc back", "j/k scroll", action] : ["j/k move", "/ find", "Tab review", "Space seen", "d diff", "Enter peek", action, "; modules", "t theme", ". view"];
+    const keys = d.typing ? ["Enter apply", "Esc clear"] : d.pane === "screen" && d.mode !== "demo" ? d.mode === "core" ? ["Enter attach", "o observe", "Esc back"] : ["Enter focus", "Esc back"] : d.pane !== "brief" ? ["Esc back", "j/k scroll"] : ["j/k move", "/ find", row?.seen ? "Space reopen" : "Space seen", "d diff", "Enter peek"];
     let at = pad;
     const helpX = w - pad - 6;
-    for (const label2 of keys) {
-      if (at + widthOf(label2) + 2 > helpX) break;
-      const key2 = label2.split(" ")[0];
-      put(at, footY, key2, mint, true, bar);
-      put(at + key2.length, footY, label2.slice(key2.length), gray, false, bar);
+    for (const label of keys) {
+      if (at + widthOf(label) + 2 > helpX) break;
+      const key2 = label.split(" ")[0];
+      put(at, footY, key2, gray);
+      put(at + key2.length, footY, label.slice(key2.length), dim);
       if (key2 !== "j/k") {
-        const actionKey = key2 === "Space" ? " " : key2 === "Enter" ? "enter" : key2 === "Tab" ? "tab" : key2 === "Esc" ? "escape" : key2;
-        hits.buttons.push({ x: at, y: footer, w: widthOf(label2), h: footHeight, key: actionKey });
+        const actionKey = key2 === "Space" ? " " : key2 === "Enter" ? "enter" : key2 === "Esc" ? "escape" : key2;
+        hits.buttons.push({ x: at, y: foot.y, w: widthOf(label), h: footHeight, key: actionKey });
       }
-      at += widthOf(label2) + 3;
+      at += widthOf(label) + 4;
     }
-    put(helpX, footY, "?", mint, true, bar);
-    put(helpX + 1, footY, " help", gray, false, bar);
-    hits.buttons.push({ x: helpX, y: footer, w: 6, h: footHeight, key: "?" });
+    put(helpX, footY, "?", gray);
+    put(helpX + 1, footY, " help", dim);
+    hits.buttons.push({ x: helpX, y: foot.y, w: 6, h: footHeight, key: "?" });
   }
   return hits;
 }
@@ -6203,6 +6457,7 @@ function interfaceFor(d, fx) {
       d.scroll = Math.max(0, Math.floor((m.y - map.y) * map.count / Math.max(1, map.h - 1) - map.h / 2));
       return true;
     }
+    const picker = d.pane === "sessions";
     const items = visible(d);
     const i = items.findIndex((r2) => r2.id === d.selected);
     const r = items[i];
@@ -6220,7 +6475,11 @@ function interfaceFor(d, fx) {
       else if (d.query) d.query = "";
       else if (d.scope) d.scope = "";
       else d.unseen = false;
-    } else if (key2 === "q") fx.quit?.();
+    } else if (key2 === "left" && (d.phone || frame.rect.columns < 88) && d.pane === "brief") {
+      d.pane = "sessions";
+      d.scroll = 0;
+    } else if (picker && (key2 === "enter" || key2 === "right")) pick(d, d.selected);
+    else if (key2 === "q") fx.quit?.();
     else if (key2 === ".") {
       d.plain = d.reducedMotion && !d.plain;
       d.reducedMotion = d.plain || !d.reducedMotion;
@@ -6278,14 +6537,18 @@ function interfaceFor(d, fx) {
       d.unseen = !d.unseen;
       const next = visible(d);
       pick(d, next.find((item) => item.id === d.selected)?.id || next[0]?.id || "");
+      if (picker) d.pane = "sessions";
     } else if (key2 === "f") {
       d.scope = d.scope ? "" : r?.t.labels?.task || "";
       if (!d.scope && !r?.t.labels?.task) d.notice = "No task label on this session.";
       pick(d, d.selected);
     } else if (["j", "k", "down", "up", "pageup", "pagedown", "home", "end"].includes(key2) || k.mouse?.action.startsWith("scroll")) {
       const delta = key2 === "home" ? -1e6 : key2 === "end" ? 1e6 : key2 === "pageup" ? -8 : key2 === "pagedown" ? 8 : key2 === "k" || key2 === "up" || k.mouse?.action === "scroll-up" ? -1 : 1;
-      if (d.pane !== "brief" || key2.startsWith("page")) d.scroll = Math.max(0, d.scroll + delta);
-      else if (items.length) pick(d, items[Math.min(items.length - 1, Math.max(0, i + delta))].id);
+      if (!picker && (d.pane !== "brief" || key2.startsWith("page"))) d.scroll = Math.max(0, d.scroll + delta);
+      else if (items.length) {
+        pick(d, items[Math.min(items.length - 1, Math.max(0, i + delta))].id);
+        if (picker) d.pane = "sessions";
+      }
     } else if (d.pane === "help") return true;
     else if (key2 === "d" && r) {
       d.pane = d.pane === "patch" ? "brief" : "patch";
@@ -6315,6 +6578,7 @@ function interfaceFor(d, fx) {
     return true;
   }
   return { mouse: { motion: false }, keys, view(frame) {
+    if (d.pane === "sessions" && !d.phone && frame.rect.columns >= 88) d.pane = "brief";
     const all = entries(d);
     const list = visible(d, all);
     if (!list.some((r) => r.id === d.selected)) {

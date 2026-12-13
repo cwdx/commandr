@@ -7,10 +7,10 @@ export interface Theme {
 }
 
 export const themes: Theme[] = [
-  { name:'tide', bg:'#0a0f15', panel:'#101922', line:'#182632', active:'#133839',
-    sky:'#384276', sunset:'#f58b83', water:'#245469', sun:'#ffe6a2',
-    accent:'#66e4c2', text:'#edf5fa', secondary:'#a8bece', muted:'#8299ac',
-    warning:'#ffca79', error:'#ff8d8a', info:'#98bfff' },
+  { name:'tide', bg:'#101216', panel:'#15181d', line:'#22272e', active:'#1c2528',
+    sky:'#7582ac', sunset:'#9c8ba1', water:'#81bdb0', sun:'#d4e7df',
+    accent:'#9fcabc', text:'#e3e6e7', secondary:'#b1b8c0', muted:'#828c99',
+    warning:'#d3b589', error:'#d39795', info:'#a3b3cc' },
   { name:'ember', bg:'#171312', panel:'#211b1a', line:'#342621', active:'#442c22',
     sky:'#743849', sunset:'#ee7848', water:'#793d34', sun:'#ffec91',
     accent:'#ffac75', text:'#fff4ea', secondary:'#ddc2b1', muted:'#b49e91',

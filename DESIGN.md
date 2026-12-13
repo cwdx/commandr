@@ -88,7 +88,7 @@ These observations come from publicly indexed posts. Dates are derived from post
 
 ## Vercel stack and measured behavior
 
-The npm registry's latest tag and the [upstream manifest](https://github.com/vercel-labs/tui/blob/main/packages/tui/package.json) agreed on **tui 0.5.0**, published Dec 11. The [changelog](https://github.com/vercel-labs/tui/blob/main/CHANGELOG.md) includes the native CLI and lower-level interaction behaviors. The prototype uses the real frame renderer, input parser, Unicode handling, test terminal and agent API. The browser preview bundles the same demo and reads cells from `createTestApp`. It has no live I/O adapter.
+The npm registry's latest tag and the [upstream manifest](https://github.com/vercel-labs/tui/blob/main/packages/tui/package.json) agreed on **tui 0.5.0**, published Dec 11. The [changelog](https://github.com/vercel-labs/tui/blob/main/CHANGELOG.md) includes the native CLI and lower-level interaction behaviors. Commandr uses the frame renderer, input parser, Unicode handling, test terminal and agent API. The layout uses `split`, `inset` and `align` to place the list, report and controls. A Braille canvas draws the wave. Springs follow host and selection changes. One transition marks new evidence, then the renderer stops requesting frames. The browser preview bundles the same demo and reads cells from `createTestApp`. It has no live I/O adapter.
 
 [JSON Render 0.24.0](https://github.com/vercel-labs/json-render/releases/tag/v0.24.0) added a native terminal renderer and streamed form state. Its [published peer range](https://github.com/vercel-labs/json-render/blob/v0.24.0/packages/tui/package.json) is `tui ^0.2.1`, which excludes 0.5.0. This is a dependency contract mismatch, not a demonstrated runtime failure. Use a separate trial for generated checklists once the range is aligned. Start with suggestions and evidence. Reserve identity, selection, approval and attach for host-owned UI.
 
@@ -100,9 +100,9 @@ Debian 13, Linux x86-64, Node 24.24.0, scriptc 0.5.2, Clang 19.1.7. One warm-up 
 
 | Build | Median | p95 |
 | --- | ---: | ---: |
-| TypeScript source with Node | 189.40 ms | 304.44 ms |
-| Single-file Node bundle | 94.10 ms | 127.75 ms |
-| Native executable, 2,916,752 bytes | 3.57 ms | 5.00 ms |
+| TypeScript source with Node | 192.70 ms | 252.94 ms |
+| Single-file Node bundle | 87.75 ms | 129.89 ms |
+| Native executable, 2,892,320 bytes | 3.43 ms | 5.28 ms |
 
 These numbers exclude daemon readiness, SSH latency, repository reads and agent response time. Use Node for iteration and the portable bundle. Native is attractive for a frequently opened command. The native compiler initially copied mutable state across a boundary, breaking keyboard interaction. Giving the state a single class identity fixed it. Two object-key-order warnings and a dynamic-value performance warning remain. Keep the native build experimental until it passes parity tests on target hosts.
 
@@ -118,4 +118,4 @@ These numbers exclude daemon readiness, SSH latency, repository reads and agent 
 
 Run the same ten returning-to-work tasks in stock Herdr plus Moshi, TUIOS and Commandr on a laptop and a phone. Include a changed question, a stale remote shell, two agents in one checkout, and a Wi-Fi to cellular handoff. Record time to correct terminal, mistaken targets, unnecessary reopens, idle CPU, bytes over the link and failed resumes. The proposed target is zero wrong-target actions and at least a 30% reduction in median time to the correct working context across both devices.
 
-The local suite passed 28 TypeScript tests and 3 Rust tests. The Node bundle and native build passed the PTY fixture with a real Git repository, including a rejected stale target and two return trips. Four browser sizes matched the terminal cell output across 160 keyboard and touch actions. Upstream CLI binaries and the classic plugin schema were checked. Live daemon pairing, SSH reconnect, plugin registration and Moshi handoff still need host verification. Run `npm run smoke:hc` to check a local Core installation.
+The local suite passed 30 TypeScript tests and 3 Rust tests. The Node bundle and native build passed the PTY fixture with a real Git repository, including a rejected stale target and two return trips. Four browser sizes matched the terminal cell output across 162 keyboard and touch actions. Upstream CLI binaries and the classic plugin schema were checked. Live daemon pairing, SSH reconnect, plugin registration and Moshi handoff still need host verification. Run `npm run smoke:hc` to check a local Core installation.

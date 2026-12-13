@@ -78,7 +78,7 @@ export class Desk {
   query = ''
   typing = false
   unseen = false
-  pane: 'brief' | 'patch' | 'screen' | 'help' | 'extension' | 'menu' = 'brief'
+  pane: 'brief' | 'sessions' | 'patch' | 'screen' | 'help' | 'extension' | 'menu' = 'brief'
   scroll = 0
   screen = ''
   inspected = ''
