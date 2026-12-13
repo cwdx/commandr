@@ -1,0 +1,5 @@
+commandr.mjs linguist-generated=true
+Commandr.html linguist-generated=true
+docs/*.png binary
+docs/*.gif binary
+docs/*.mp4 binary
